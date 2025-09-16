@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>交互式聚类算法可视化</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f7fa;
+            color: #333;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+        .panel {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .controls {
+            flex: 1;
+            min-width: 300px;
+        }
+        .visualization {
+            flex: 2;
+            min-width: 400px;
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 30px;
+        }
+        h3 {
+            color: #2c3e50;
+            margin-top: 0;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+        }
+        .control-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="range"] {
+            width: 100%;
+        }
+        .slider-value {
+            display: inline-block;
+            width: 40px;
+            text-align: center;
+            background: #3498db;
+            color: white;
+            padding: 2px 5px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+        }
+        select, button {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #2980b9;
+        }
+        button.reset {
+            background: #e74c3c;
+        }
+        button.reset:hover {
+            background: #c0392b;
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+        }
+        .info {
+            text-align: center;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        @media (max-width: 768px) {
+            .container {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>交互式聚类算法可视化</h1>
+    
+    <div class="container">
+        <div class="panel controls">
+            <h3>控制面板</h3>
+            
+            <div class="control-group">
+                <label>数据集类型</label>
+                <select id="dataset-type">
+                    <option value="blobs">球形数据集</option>
+                    <option value="circles">环形数据集</option>
+                    <option value="moons">月牙形数据集</option>
+                </select>
+            </div>
+            
+            <div class="control-group">
+                <label>聚类数量: <span class="slider-value" id="cluster-value">3</span></label>
+                <input type="range" id="clusters" min="2" max="6" value="3">
+            </div>
+            
+            <div class="control-group">
+                <label>迭代次数: <span class="slider-value" id="iteration-value">10</span></label>
+                <input type="range" id="iterations" min="5" max="20" value="10">
+            </div>
+            
+            <div class="control-group">
+                <label>数据点数量: <span class="slider-value" id="points-value">150</span></label>
+                <input type="range" id="points" min="50" max="300" value="150">
+            </div>
+            
+            <button id="start-btn">开始聚类</button>
+            <button id="reset-btn" class="reset">重置</button>
+        </div>
+        
+        <div class="panel visualization">
+            <h3>聚类可视化</h3>
+            <div class="chart-container">
+                <canvas id="cluster-chart"></canvas>
+            </div>
+            <div class="info" id="iteration-info">点击"开始聚类"按钮开始可视化</div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化变量
+        let chart;
+        let currentIteration = 0;
+        let totalIterations = 10;
+        let animationInterval;
+        let dataPoints = [];
+        let centroids = [];
+        
+        // 初始化图表
+        function initChart() {
+            const ctx = document.getElementById('cluster-chart');
+            
+            // 如果已存在图表实例，先销毁它
+            if (chart) {
+                chart.destroy();
+            }
+            
+            chart = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: []
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            position: 'bottom',
+                            min: -10,
+                            max: 10
+                        },
+                        y: {
+                            min: -10,
+                            max: 10
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            enabled: true
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 生成数据集
+        function generateDataset(type, pointCount) {
+            dataPoints = [];
+            const clusters = parseInt(document.getElementById('clusters').value);
+            
+            if (type === 'blobs') {
+                // 生成球形数据集
+                for (let i = 0; i < clusters; i++) {
+                    const centerX = Math.random() * 12 - 6;
+                    const centerY = Math.random() * 12 - 6;
+                    
+                    for (let j = 0; j < pointCount/clusters; j++) {
+                        dataPoints.push({
+                            x: centerX + (Math.random() - 0.5) * 4,
+                            y: centerY + (Math.random() - 0.5) * 4,
+                            cluster: i
+                        });
+                    }
+                }
+            } else if (type === 'circles') {
+                // 生成环形数据集
+                const pointsPerCircle = pointCount / 2;
+                
+                // 内圈
+                for (let i = 0; i < pointsPerCircle; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const distance = 2 + Math.random();
+                    dataPoints.push({
+                        x: Math.cos(angle) * distance,
+                        y: Math.sin(angle) * distance,
+                        cluster: 0
+                    });
+                }
+                
+                // 外圈
+                for (let i = 0; i < pointsPerCircle; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const distance = 5 + Math.random() * 1.5;
+                    dataPoints.push({
+                        x: Math.cos(angle) * distance,
+                        y: Math.sin(angle) * distance,
+                        cluster: 1
+                    });
+                }
+            } else if (type === 'moons') {
+                // 生成月牙形数据集
+                const pointsPerMoon = pointCount / 2;
+                
+                // 第一个月牙
+                for (let i = 0; i < pointsPerMoon; i++) {
+                    const angle = Math.random() * Math.PI;
+                    dataPoints.push({
+                        x: Math.cos(angle) * 3 + 3,
+                        y: Math.sin(angle) * 3 + (Math.random() - 0.5),
+                        cluster: 0
+                    });
+                }
+                
+                // 第二个月牙
+                for (let i = 0; i < pointsPerMoon; i++) {
+                    const angle = Math.random() * Math.PI + Math.PI;
+                    dataPoints.push({
+                        x: Math.cos(angle) * 3 - 3,
+                        y: Math.sin(angle) * 3 + (Math.random() - 0.5),
+                        cluster: 1
+                    });
+                }
+            }
+            
+            return dataPoints;
+        }
+        
+        // 初始化聚类中心
+        function initCentroids(clusterCount) {
+            centroids = [];
+            
+            for (let i = 0; i < clusterCount; i++) {
+                centroids.push({
+                    x: Math.random() * 10 - 5,
+                    y: Math.random() * 10 - 5,
+                    cluster: i
+                });
+            }
+            
+            return centroids;
+        }
+        
+        // 更新图表显示
+        function updateChart() {
+            const clusterCount = centroids.length;
+            const datasets = [];
+            
+            // 为每个聚类创建一个数据集
+            for (let i = 0; i < clusterCount; i++) {
+                const clusterData = dataPoints.filter(point => point.cluster === i);
+                
+                // 确保数据有效
+                const validData = clusterData.map(point => ({
+                    x: isNaN(point.x) ? 0 : point.x,
+                    y: isNaN(point.y) ? 0 : point.y
+                }));
+                
+                datasets.push({
+                    label: `聚类 ${i + 1}`,
+                    data: validData,
+                    backgroundColor: `hsl(${i * 360 / clusterCount}, 70%, 60%)`,
+                    pointRadius: 6,
+                    pointHoverRadius: 8
+                });
+            }
+            
+            // 添加聚类中心
+            const centerData = centroids.map(centroid => ({
+                x: isNaN(centroid.x) ? 0 : centroid.x,
+                y: isNaN(centroid.y) ? 0 : centroid.y
+            }));
+            
+            datasets.push({
+                label: '聚类中心',
+                data: centerData,
+                backgroundColor: 'black',
+                pointRadius: 10,
+                pointHoverRadius: 12,
+                pointStyle: 'rectRot'
+            });
+            
+            // 更新图表
+            chart.data.datasets = datasets;
+            chart.update();
+            
+            document.getElementById('iteration-info').textContent = 
+                `迭代: ${currentIteration}/${totalIterations}`;
+        }
+        
+        // 执行K-means迭代
+        function kmeansIteration() {
+            // 分配数据点到最近的聚类中心
+            dataPoints.forEach(point => {
+                let minDist = Infinity;
+                let closestCentroid = 0;
+                
+                centroids.forEach((centroid, index) => {
+                    const dx = point.x - centroid.x;
+                    const dy = point.y - centroid.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closestCentroid = index;
+                    }
+                });
+                
+                point.cluster = closestCentroid;
+            });
+            
+            // 重新计算聚类中心
+            const clusterSums = Array(centroids.length).fill().map(() => ({ x: 0, y: 0, count: 0 }));
+            
+            dataPoints.forEach(point => {
+                clusterSums[point.cluster].x += point.x;
+                clusterSums[point.cluster].y += point.y;
+                clusterSums[point.cluster].count++;
+            });
+            
+            centroids.forEach((centroid, index) => {
+                if (clusterSums[index].count > 0) {
+                    centroid.x = clusterSums[index].x / clusterSums[index].count;
+                    centroid.y = clusterSums[index].y / clusterSums[index].count;
+                    
+                    // 确保值有效
+                    if (isNaN(centroid.x)) centroid.x = 0;
+                    if (isNaN(centroid.y)) centroid.y = 0;
+                }
+            });
+        }
+        
+        // 开始聚类动画
+        function startClustering() {
+            // 清除之前的动画
+            if (animationInterval) {
+                clearInterval(animationInterval);
+            }
+            
+            // 获取参数
+            const datasetType = document.getElementById('dataset-type').value;
+            const clusterCount = parseInt(document.getElementById('clusters').value);
+            totalIterations = parseInt(document.getElementById('iterations').value);
+            const pointCount = parseInt(document.getElementById('points').value);
+            
+            // 初始化图表
+            initChart();
+            
+            // 生成数据
+            generateDataset(datasetType, pointCount);
+            initCentroids(clusterCount);
+            
+            currentIteration = 0;
+            updateChart();
+            
+            // 设置动画间隔
+            animationInterval = setInterval(() => {
+                if (currentIteration < totalIterations) {
+                    kmeansIteration();
+                    currentIteration++;
+                    updateChart();
+                } else {
+                    clearInterval(animationInterval);
+                    document.getElementById('iteration-info').textContent = 
+                        `聚类完成! 共 ${clusterCount} 个聚类`;
+                }
+            }, 1000);
+        }
+        
+        // 重置图表
+        function resetChart() {
+            if (animationInterval) {
+                clearInterval(animationInterval);
+            }
+            
+            currentIteration = 0;
+            document.getElementById('iteration-info').textContent = 
+                "点击'开始聚类'按钮开始可视化";
+            
+            // 初始化图表
+            initChart();
+        }
+        
+        // 更新滑块值显示
+        function updateSliderValue(sliderId, valueId) {
+            const slider = document.getElementById(sliderId);
+            const value = document.getElementById(valueId);
+            
+            slider.addEventListener('input', () => {
+                value.textContent = slider.value;
+            });
+        }
+        
+        // 初始化页面
+        function init() {
+            // 初始化图表
+            initChart();
+            
+            // 设置事件监听器
+            document.getElementById('start-btn').addEventListener('click', startClustering);
+            document.getElementById('reset-btn').addEventListener('click', resetChart);
+            
+            // 更新滑块值显示
+            updateSliderValue('clusters', 'cluster-value');
+            updateSliderValue('iterations', 'iteration-value');
+            updateSliderValue('points', 'points-value');
+        }
+        
+        // 页面加载完成后初始化
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>
